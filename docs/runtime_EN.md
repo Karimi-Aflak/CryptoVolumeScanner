@@ -1,0 +1,49 @@
+# Runtime & GitHub Actions — operator guide
+
+## Setup after HQ integration
+
+1. Merge this package into the repository root alongside the real scanner, notifier, canonical config.json and HQ requirements.txt. Use Python 3.12. Run `python -m pip install -r requirements.txt` locally. Never publish `.env`, secrets, chat IDs, local backups or decrypted state.
+2. Create a Telegram bot, have every recipient start it, and obtain chat IDs locally using Chat 02's helper. Prepare the recipients JSON following the shared contract; at least one recipient must be an admin. IDs are stable aliases, never recycled for another chat ID.
+3. On your own trusted interactive terminal, run `python scripts/generate_state_key.py`. Save the generated Fernet key securely offline (password manager and secure backup). Never run the generator in Actions. The script prints the key only to the local terminal; clear visible scrollback after storing it. Do not lose or regenerate it casually.
+4. In GitHub repository Settings → Secrets and variables → Actions → New repository secret, create `TELEGRAM_BOT_TOKEN`, `TELEGRAM_RECIPIENTS_JSON`, `STATE_ENCRYPTION_KEY`. Use the real values there only. Do not paste them into code, config, issues, chat, logs or shell command history. The automatic `GITHUB_TOKEN` is handled by checkout, not a manually created PAT. Normal job requests only contents: write; diagnostic job is read-only. Repository/organization Actions policy must permit this write access. Restrict default-branch workflow changes to trusted maintainers and prevent deletion/force-push of scanner-state; allow workflow non-force updates. Do not precreate scanner-state from main: on first normal run the code creates an independent root commit containing only encrypted state after confirming the remote branch does not exist. An existing branch without state.enc is an error, not a fresh install.
+5. In Actions → Crypto Volume Scanner → Run workflow, select the default branch and `dry-run` first, then `test-notification`, then `normal`. No real exchange/Telegram tests were performed in development. Confirm runner access to Binance and Telegram; if region-restricted, stop rather than bypass. The default configuration is owned by HQ; the panel does not change it remotely.
+
+## Modes
+
+`python main.py --config config.json` is normal. `enabled=false` returns success without scanning, reading state or sending. `python main.py --dry-run` explicitly scans from empty temporary cursors even when disabled; it needs no secrets, never calls Telegram or Git, and does not simulate historical catch-up. `python main.py --test-notification` explicitly sends one test operation to each configured recipient, even when disabled, without market scan or state access. It requires only Telegram secrets. `--config` defaults to config.json. Never combine both mode flags. Exit 0 means current operation succeeded or was skipped; exit 1 denotes failures including partial scan/alert delivery failures; argparse invalid options exit 2. Invalid config and credentials are rejected before market scans. Invalid config/token/recipient list cannot reliably trigger admin notifications; malformed encryption key and state/git errors trigger best-effort generic admin notices if credentials are valid. Public logs contain only bilingual status and aggregate counts.
+
+## Schedule and execution
+
+Edit only the cron in `.github/workflows/scanner.yml`, commit to default branch. The current schedule is `12 0,8,16 * * *` UTC (00:12, 08:12, 16:12 UTC). Two runs/day: `12 0,12 * * *`; six: `12 0,4,8,12,16,20 * * *`. GitHub may delay/drop scheduled runs, and public repositories with no activity for 60 days may have schedules automatically disabled. Check Actions periodically and re-enable if needed. No keepalive hack or paid runner. One concurrency group, cancel-in-progress false; GitHub can replace pending queued runs, so catch-up is necessary. A 20-minute cooperative runtime deadline limits starting work and Git calls (45s maximum each); scanner/notifier have their own bounded request/retry budgets. The job hard limit is 30 minutes including setup; no exact real-time guarantee. Standard public Linux runners are the intended free route; verify current billing/policy and access before deployment. Reference: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+
+## Delivery semantics and operation
+
+One encrypted checkpoint stores both contiguous scanner cursor updates and newly queued alerts before the first send. Only the scanner determines which targets are contiguous; partial success may advance valid targets but never beyond an unresolved target. Outbox is sent oldest first, one notifier invocation per eligible recipient per run, with notifier-internal bounded retries. Each confirmed result or retry schedule is checkpointed independently. Exponential retry delay starts at 60 seconds and caps at 24 hours; routine runs may be much later. Non-retryable failures use sentinel `9223372036854775807` in `next_retry_ms`. Pending events never expire automatically; removed aliases drop their pending obligations, newly added aliases receive only new events. Recent delivered metadata expires after 30 days; cursors are retained per timeframe to prevent replay. Reusing an alias for a different chat ID is forbidden; no chat IDs are stored in state. Pending can grow if recipients remain broken. Repeated (2+) or terminal alert failures produce a generic aggregate admin issue; admin notices are grouped by issue code, timeframe and recovery status. First issue, then daily at most per scope, and recovery only after actual evaluation evidence. Admin nonretryable deliveries are suppressed for the issue streak; failed retryable notices are attempted next run. Recovery is sent only to admins who received a failure notice. Inactive/unscanned scopes retain their issue records until evidence of success; they are not falsely recovered. BACKLOG_PENDING alone is informational. State-unavailable notices cannot be durably throttled.
+
+Exactly-once delivery is impossible: Telegram may accept a send before a timeout or crash, then the next run sends it again because the checkpoint is not acknowledged. Checkpointing each delivery reduces the duplicate window but adds Git commits, latency and bandwidth. A lost push response is treated as failure; the next run reloads remote state. Do not edit or delete the state branch during an active run. A remote deletion/rollback between preflight and push cannot be guaranteed detectable by plain non-force Git push; protect the branch. A branch intentionally deleted outside a run is indistinguishable from initial install; restore from backup before enabling normal scans. Public Git history reveals timing and ciphertext sizes, not plaintext; old encrypted snapshots are retained in history. Do not publish the key. If key is compromised, assume historical ciphertext can be decrypted; stop and coordinate rotation with HQ.
+
+## Local recovery and retry of terminal deliveries
+
+Disable workflow and wait until no runs are active. Back up encrypted state and key separately. On a trusted local clone, `git fetch origin scanner-state`, then `git show FETCH_HEAD:state.enc` may be redirected to a private backup file **outside the repository**. Keep the corresponding commit ID privately. Never dump decrypted state to console or a file. For a known-good earlier commit, check out a separate local worktree/branch tracking `origin/scanner-state`, restore only `state.enc` from the known-good commit with `git restore --source=<known-good-commit> -- state.enc`, verify decryption and schema locally using `runtime.state.decrypt` and the key from the environment, commit with a generic message, then push `HEAD:refs/heads/scanner-state` without force. Do not copy code files into this branch. If branch was deleted, restore the verified known-good commit to the branch before re-enabling workflow. If no good backup or key exists, stop and consult HQ; a fresh start loses history/pending deliveries and may resend the latest candle. A backup restore can also duplicate previously delivered events or lose newer ones. Never automatically reset a corrupted branch. Avoid rewriting Git history; review repository storage growth, and plan any coordinated archive/compaction with HQ while preserving latest state and backup.
+
+For retry after fixing a forbidden/invalid recipient (e.g. bot unblocked), use the same stable alias. With workflow stopped and valid local Git authentication, set `STATE_ENCRYPTION_KEY` in your local process environment securely, and execute this in an interactive Python session from the integrated repo (replace `chosen_alias` locally, never log it):
+
+```python
+import os
+from runtime.state import cipher
+from runtime.git_state import GitState
+from runtime.runner import TERMINAL
+store = GitState(cipher(os.environ['STATE_ENCRYPTION_KEY']))
+state = store.load()
+chosen_alias = input('Local recipient alias: ')
+for entry in state['outbox'].values():
+    if entry['next_retry_ms'].get(chosen_alias) == TERMINAL:
+        entry['next_retry_ms'][chosen_alias] = 0
+        entry['attempts'][chosen_alias] = 0
+for entry in state['issues'].values():
+    if chosen_alias in entry['terminal']:
+        entry['terminal'].remove(chosen_alias)
+store.save(state)
+```
+
+Only after successful push re-enable workflow. No force push, no plaintext on disk. A removed recipient's pending entries are deliberately discarded; do not remove/re-add an alias to retry if you want to preserve pending alerts. Recovery requires proven scans and might be delayed until new closed candles exist. Git conflict: stop; reload after checking the competing write, never overwrite. For local tests use temporary bare Git repositories and fake scanner/notifier only.

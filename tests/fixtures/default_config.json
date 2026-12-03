@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "exchange": "binance",
+  "market": "spot",
+  "quote_asset": "USDT",
+  "timeframe": "4h",
+  "lookback": 20,
+  "increase_threshold_pct": 100,
+  "min_average_quote_volume": 100000,
+  "max_catchup_candles": 120,
+  "enabled": true
+}

@@ -1,0 +1,13 @@
+# HANDOFF
+- Module / version:
+- Shared contract version: 1.0.0
+- Status: complete / partial / blocked
+- Files (paths and purpose):
+- Public interfaces and compatibility:
+- Dependencies and actual versions:
+- Tests executed (command, environment, counts, result):
+- Tests not executed and why:
+- Security considerations / sensitive data handling:
+- Known limitations / bugs:
+- Integration instructions:
+- Proposed contract changes (not implemented without approval):

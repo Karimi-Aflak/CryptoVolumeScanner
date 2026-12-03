@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CryptoVolumeScanner configuration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "exchange", "market", "quote_asset", "timeframe", "lookback", "increase_threshold_pct", "min_average_quote_volume", "max_catchup_candles", "enabled"],
+  "properties": {
+    "schema_version": {"const": 1, "type": "integer"},
+    "exchange": {"const": "binance"},
+    "market": {"const": "spot"},
+    "quote_asset": {"const": "USDT"},
+    "timeframe": {"enum": ["1h", "4h", "8h", "12h", "1d", "1w"]},
+    "lookback": {"type": "integer", "minimum": 1, "maximum": 500},
+    "increase_threshold_pct": {"type": "number", "minimum": 0, "maximum": 100000},
+    "min_average_quote_volume": {"type": "number", "minimum": 0, "maximum": 1000000000000},
+    "max_catchup_candles": {"type": "integer", "minimum": 1, "maximum": 500},
+    "enabled": {"type": "boolean"}
+  }
+}

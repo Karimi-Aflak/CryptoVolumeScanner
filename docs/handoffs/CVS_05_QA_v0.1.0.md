@@ -1,0 +1,13 @@
+# HANDOFF — Chat 05 QA & Security
+- Module/version: CVS_05_QA_v0.1.0
+- Shared contract: 1.0.0
+- Status: partial / blocked for release; static review complete.
+- Verdict: FAIL (missing integrated candidate and validation evidence, not confirmed code defects).
+- Files: QA_REPORT.md (findings/evidence/gates); proposed_fixes.md (HQ decisions only); tests/qa/test_contract_documents.py (13 document checks); tests/qa/test_integration_scanner.py (8 deferred scanner cases); tests/qa/test_integration_recipients.py (14 deferred recipient cases).
+- Public interfaces: no production API added/changed; deferred tests target scanner.engine.scan and notifier.recipients.load_recipients per contract.
+- Dependencies: pytest 9.0.2 and Python 3.13.5 used for document tests. Deferred scanner needs approved requests; runtime pins and Python 3.12 not verified. No additional runtime dependencies.
+- Actual results: archive 9/9 intact; 13 document tests passed; compileall successful. No production tests executed. See QA_REPORT.md for commands and detailed limits.
+- Security: synthetic IDs only, no real network/credentials; deferred tests block normal Python sockets and DNS and mock scanner HTTP. Not a full OS sandbox; execute production tests in network-isolated environment without secrets.
+- Integration: extract only owned files into HQ candidate; run from repo root `python -m pytest -q tests/qa/test_contract_documents.py` then `python -m pytest -q tests/qa/test_integration_scanner.py tests/qa/test_integration_recipients.py` and full suite. For document-only folder, set CVS_CONTRACT_ROOT to extracted shared-contract directory. Test fixtures may need transport adapter adjustment after inspecting actual code. Do not treat syntax check or document tests as production approval.
+- Proposed changes: see proposed_fixes.md; no shared or production files edited. HQ alone updates PROGRESS.md.
+- Next input: integrated code ZIP from HQ. Do not send credentials, real state keys, unencrypted state or recipient IDs.

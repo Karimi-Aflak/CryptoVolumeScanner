@@ -221,3 +221,23 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# CryptoVolumeScanner local secrets and outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+*.pem
+*.key
+*.bak
+*.zip
+state.enc
+state.json
+recipients.json
+telegram_recipients.json
+private/
+playwright-report/
+test-results/
